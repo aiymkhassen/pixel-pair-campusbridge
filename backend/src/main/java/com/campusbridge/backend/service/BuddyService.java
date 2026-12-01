@@ -1,99 +1,20 @@
 package com.campusbridge.backend.service;
-
 import com.campusbridge.backend.dto.BuddyResponse;
-import com.campusbridge.backend.entity.User;
-import com.campusbridge.backend.entity.StudentType;
+import com.campusbridge.backend.entity.*;
 import com.campusbridge.backend.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
-
-import java.util.List;
-import java.util.Comparator;
-
+import java.util.*;
 @Service
 public class BuddyService {
-
-    private final UserRepository userRepository;
-
-    public BuddyService(UserRepository userRepository) {
-        this.userRepository = userRepository;
-    }
-
-    public List<BuddyResponse> findMatches(String email) {
-
-        User student = userRepository.findByEmail(email)
-            .orElseThrow(() -> new ResponseStatusException(
-                HttpStatus.NOT_FOUND, "User not found"));
-
-        if (student.getCourse() == null ||
-            student.getCourse().isBlank() ||
-            student.getYearOfStudy() == null ||
-            student.getStudentType() == null) {
-
-            throw new ResponseStatusException(
-                HttpStatus.BAD_REQUEST,
-                "Complete your academic profile first");
-        }
-
-        if (student.getStudentType() != StudentType.INTERNATIONAL) {
-            throw new ResponseStatusException(
-                HttpStatus.FORBIDDEN,
-                "Buddy matching is for international students");
-        }
-
-        List<User> buddies = userRepository
-            .findByStudentTypeAndAvailableAsBuddyTrue(
-                StudentType.LOCAL);
-
-        return buddies.stream()
-            .filter(buddy -> !buddy.getId().equals(student.getId()))
-            .map(buddy -> new BuddyResponse(
-                buddy.getId(),
-                buddy.getFullName(),
-                buddy.getCourse(),
-                buddy.getYearOfStudy(),
-                buddy.getSpokenLanguage(),
-                buddy.getLanguageToLearn(),
-                calculateScore(student, buddy)
-            ))
-            .sorted(Comparator
-                .comparingInt(BuddyResponse::matchScore)
-                .reversed()
-                .thenComparing(BuddyResponse::id))
-            .toList();
-    }
-
-    private int calculateScore(User student, User buddy) {
-
-        int score = 0;
-
-        if (matches(student.getCourse(), buddy.getCourse())) {
-            score += 40;
-        }
-
-        if (student.getYearOfStudy().equals(buddy.getYearOfStudy())) {
-            score += 20;
-        }
-
-        if (matches(student.getLanguageToLearn(),
-                    buddy.getSpokenLanguage())) {
-            score += 20;
-        }
-
-        if (matches(student.getSpokenLanguage(),
-                    buddy.getLanguageToLearn())) {
-            score += 20;
-        }
-
-        return score;
-    }
-
-    private boolean matches(String first, String second) {
-        return first != null &&
-               second != null &&
-               !first.isBlank() &&
-               !second.isBlank() &&
-               first.trim().equalsIgnoreCase(second.trim());
-    }
+ private final UserRepository users;
+ public BuddyService(UserRepository users){this.users=users;}
+ public List<BuddyResponse> findMatches(String email){
+  User u=users.findByEmail(email).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"User not found"));
+  return users.findByAvailableAsBuddyTrue().stream().filter(b->!b.getId().equals(u.getId())&&b.getRole()!=Role.ADMIN&&b.getStudentId()!=null&&b.getCourse()!=null&&b.getYearOfStudy()!=null).map(b->new BuddyResponse(b.getId(),b.getFullName(),b.getCourse(),b.getYearOfStudy(),b.getHobbies(),b.getActivities(),score(u,b))).sorted(Comparator.comparingInt(BuddyResponse::matchScore).reversed().thenComparing(BuddyResponse::id)).toList();
+ }
+ private int score(User a,User b){int score=0;if(a.getCourse()!=null&&a.getCourse().trim().equalsIgnoreCase(b.getCourse().trim()))score+=40;if(a.getYearOfStudy()!=null&&a.getYearOfStudy().equals(b.getYearOfStudy()))score+=20;
+  Set<String> x=interests(a.getHobbies(),a.getActivities()),y=interests(b.getHobbies(),b.getActivities());Set<String> union=new HashSet<>(x);union.addAll(y);x.retainAll(y);if(!union.isEmpty())score+=(int)Math.round(40.0*x.size()/union.size());return score;}
+ private Set<String> interests(String... values){Set<String> result=new HashSet<>();for(String v:values)if(v!=null)for(String item:v.toLowerCase(Locale.ROOT).split("[,;\n]"))if(!item.isBlank())result.add(item.trim());return result;}
 }

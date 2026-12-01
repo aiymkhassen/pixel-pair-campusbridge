@@ -1,122 +1,39 @@
 package com.campusbridge.backend.Controller;
-
-import com.campusbridge.backend.dto.RegisterRequest;
-import com.campusbridge.backend.dto.RegisterResponse;
-import com.campusbridge.backend.dto.LoginRequest;
-import com.campusbridge.backend.dto.LoginResponse;
+import com.campusbridge.backend.dto.*;
 import com.campusbridge.backend.entity.User;
-import com.campusbridge.backend.service.RegistrationService;
-import com.campusbridge.backend.service.LoginService;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
+import com.campusbridge.backend.service.*;
+import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.*;
+import jakarta.validation.Valid;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
-import jakarta.validation.Valid;
-import java.util.List;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.security.web.csrf.CsrfTokenRepository;
 import java.security.Principal;
-
+import java.util.*;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
-
-    private final RegistrationService registrationService;
-    private final LoginService loginService;
-
-    public AuthController(
-            RegistrationService registrationService,
-            LoginService loginService) {
-        this.registrationService = registrationService;
-        this.loginService = loginService;
-    }
-
-    @PostMapping("/register")
-    public ResponseEntity<RegisterResponse> register(
-           @Valid @RequestBody RegisterRequest request) {
-
-        User user = registrationService.register(
-                request.fullName(),
-                request.email(),
-                request.password());
-
-        RegisterResponse response = new RegisterResponse(
-                user.getId(),
-                user.getFullName(),
-                user.getEmail(),
-                user.getRole().name());
-
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(response);
-    }
-
-   @PostMapping("/login")
-public ResponseEntity<LoginResponse> login(
-        @RequestBody LoginRequest request,
-        HttpServletRequest httpRequest,
-        HttpServletResponse httpResponse) {
-
-    User user = loginService.login(
-            request.email(),
-            request.password());
-
-    httpRequest.getSession(true);
-    httpRequest.changeSessionId();
-
-    var authentication =
-        new UsernamePasswordAuthenticationToken(
-            user.getEmail(),
-            null,
-            List.of(new SimpleGrantedAuthority(
-                "ROLE_" + user.getRole().name()))
-        );
-
-    var context = SecurityContextHolder.createEmptyContext();
-    context.setAuthentication(authentication);
-    SecurityContextHolder.setContext(context);
-
-    new HttpSessionSecurityContextRepository()
-        .saveContext(context, httpRequest, httpResponse);
-
-    LoginResponse response = new LoginResponse(
-            user.getId(),
-            user.getFullName(),
-            user.getEmail(),
-            user.getRole().name(),
-            "Login successful");
-
-    return ResponseEntity.ok(response);
-}
-
-@GetMapping("/me")
-public ResponseEntity<LoginResponse> me(Principal principal) {
-
-    User user = loginService.findByEmail(principal.getName());
-
-    return ResponseEntity.ok(new LoginResponse(
-            user.getId(),
-            user.getFullName(),
-            user.getEmail(),
-            user.getRole().name(),
-            "Authenticated user"
-    ));
-}
-
-@PostMapping("/logout")
-public ResponseEntity<String> logout(
-        HttpServletRequest request) {
-
-    var session = request.getSession(false);
-
-    if (session != null) {
-        session.invalidate();
-    }
-
-    SecurityContextHolder.clearContext();
-
-    return ResponseEntity.ok("Logout successful");
-}
+ private final RegistrationService registration;private final LoginService login;private final SecurityContextRepository contexts;private final CsrfTokenRepository csrfTokens;
+ public AuthController(RegistrationService registration,LoginService login,SecurityContextRepository contexts,CsrfTokenRepository csrfTokens){this.registration=registration;this.login=login;this.contexts=contexts;this.csrfTokens=csrfTokens;}
+ @GetMapping("/csrf") public CsrfToken csrf(CsrfToken token){return token;}
+ @PostMapping("/register") public ResponseEntity<RegisterResponse> register(@Valid @RequestBody RegisterRequest request){
+  User u=registration.register(request);return ResponseEntity.status(HttpStatus.CREATED).body(new RegisterResponse(u.getId(),u.getFullName(),u.getStudentId(),u.getRole().name()));
+ }
+ @PostMapping("/login") public LoginResponse login(@Valid @RequestBody LoginRequest request,HttpServletRequest req,HttpServletResponse res){
+  User u=login.login(request.studentId(),request.password());
+  req.getSession(true);req.changeSessionId();csrfTokens.saveToken(null,req,res);
+  var context=SecurityContextHolder.createEmptyContext();
+  context.setAuthentication(new UsernamePasswordAuthenticationToken(u.getEmail(),null,List.of(new SimpleGrantedAuthority("ROLE_"+u.getRole().name()))));
+  SecurityContextHolder.setContext(context);contexts.saveContext(context,req,res);
+  return response(u,"Login successful");
+ }
+ @GetMapping("/me") public LoginResponse me(Principal principal){return response(login.findByEmail(principal.getName()),"Authenticated user");}
+ @PostMapping("/logout") public Map<String,String> logout(HttpServletRequest req,HttpServletResponse res){
+  var session=req.getSession(false);if(session!=null)session.invalidate();SecurityContextHolder.clearContext();contexts.saveContext(SecurityContextHolder.createEmptyContext(),req,res);return Map.of("message","Logout successful");
+ }
+ private LoginResponse response(User u,String message){return new LoginResponse(u.getId(),u.getFullName(),u.getStudentId(),u.getRole().name(),message);}
 }
